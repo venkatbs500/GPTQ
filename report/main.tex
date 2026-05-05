@@ -1,0 +1,194 @@
+% NeurIPS-inspired camera-ready layout (article + Times-like fonts).
+% Obtain the official `neurips_2023.sty` from the NeurIPS website if you need strict style compliance.
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue,
+  citecolor=blue,
+  urlcolor=blue,
+}
+
+\title{Post-Training Quantization for Small-Scale Transformers:\\
+A Comparative Study of GPTQ and AWQ on OPT Models}
+
+\author{
+  Rithik Reddy Varla\\
+  \texttt{Independent research codebase (course capstone)}\\
+  \small Project repository follows collaborative open-science norms; primary implementation by the author.\\
+}
+
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We present a reproducible evaluation pipeline for post-training quantization (PTQ) research on Meta's OPT models, with WikiText-2 (raw) for calibration and validation. The released code targets comparison of an FP16 baseline against GPTQ (3/4-bit) and AWQ (4-bit) on \textbf{NVIDIA CUDA} systems, while remaining runnable on macOS Apple Silicon where those backends are unavailable. On our Apple Silicon host we \textbf{fully validate only the FP16 baseline} (sliding-window perplexity, fixed-prompt throughput, memory probe); GPTQ, AWQ, and CPU dynamic INT8 are logged as \emph{skipped} with explicit reasons rather than fabricated metrics. The emphasis is on transparent logging, deterministic configuration, and extensibility to GPU infrastructure for future empirical PTQ comparisons.
+\end{abstract}
+
+\section{Introduction}
+Large language models (LLMs) have become ubiquitous in NLP research and applications, but their memory and latency footprints remain bottlenecks on commodity hardware. Post-training quantization (PTQ) offers a pragmatic route to deploy smaller checkpoints without full retraining. Yet, the interaction between algorithmic choices (e.g., GPTQ versus AWQ), bit-width, and practical inference behavior is still best validated empirically on transparent, end-to-end pipelines.
+
+This work contributes a compact, research-grade evaluation harness around Hugging Face \texttt{transformers}~\cite{wolf2019huggingface}, AutoGPTQ~\cite{frantar2023gptq}, and AutoAWQ~\cite{lin2023awq}. We target \texttt{facebook/opt-125m} as a mandatory model and optionally \texttt{facebook/opt-1.3b} when hardware permits, aligning with typical master's project resource envelopes while preserving scientific substance.
+
+\paragraph{Positioning relative to ``collaborative'' research.}
+Although the implementation is authored by a single contributor, the repository is organized to mirror team-based ML research: modular \texttt{src/} components, a batch experiment driver, structured CSV logging, automated plotting, and a formal write-up. We welcome external issues and pull requests as in community-driven projects.
+
+\section{Related Work}
+
+\paragraph{GPTQ.}
+Frantar et al.~\cite{frantar2023gptq} propose GPTQ, a one-shot weight quantization scheme based on approximate second-order information and greedy updates that scales to billion-parameter models. GPTQ has become a de facto standard for 3/4-bit weight-only compression of open LLMs.
+
+\paragraph{AWQ.}
+Lin et al.~\cite{lin2023awq} introduce Activation-aware Weight Quantization (AWQ), which protects salient weights guided by activation statistics, often improving robustness at aggressive bit-widths. We integrate the AutoAWQ implementation for OPT checkpoints.
+
+\paragraph{Evaluation practice.}
+Perplexity on WikiText remains a standard sanity check for LM compression~\cite{merity2016pointer}. We adopt a sliding-window estimator consistent with common Hugging Face model-card practice to reduce boundary effects at context edges.
+
+\section{Method}
+
+\subsection{Models and quantization targets}
+We study causal language modeling with the OPT architecture~\cite{zhang2022opt}. The FP16 baseline uses standard \texttt{torch.float16} weights. GPTQ models are produced with per-group symmetric quantization (group size 128; \texttt{desc\_act=false} for stability on OPT). AWQ models use the GEMM backend at 4-bit width with default zero-point configuration from AutoAWQ. On hosts \emph{without} NVIDIA CUDA (e.g., stock macOS on Apple Silicon), GPTQ and AWQ are not executed; the accompanying code instead evaluates a CPU \texttt{dynamic\_int8\_fallback} baseline using PyTorch's \texttt{quantize\_dynamic} on \texttt{nn.Linear} modules---explicitly \emph{not} GPTQ---so that local runs remain reproducible without fabricating 3/4-bit PTQ metrics.
+
+\subsection{Calibration}
+Both GPTQ and AWQ require representative text for calibration. We sample short contiguous lines from WikiText-2 \emph{train} split, truncating sequences to a fixed maximum length (configurable via environment variables). Calibration size controls compute during PTQ and can marginally shift perplexity.
+
+\subsection{Metrics}
+\paragraph{Perplexity.}
+Let $x_{1:T}$ be tokenized validation text. For each sliding window, we compute the causal LM loss on the newly introduced tail tokens and aggregate total negative log-likelihood across the corpus. Perplexity is $\exp\big(\frac{1}{N}\sum -\log p(x_i\mid x_{<i})\big)$ over counted tokens $N$.
+
+\paragraph{Throughput.}
+We measure mean tokens/sec over repeated calls to \texttt{model.generate} with \texttt{do\_sample=false}, a fixed prompt, and fixed \texttt{max\_new\_tokens}. This isolates decoding throughput from prompt-caching variability while remaining implementation-dependent.
+
+\paragraph{Memory.}
+We record CUDA peak allocated bytes when available; otherwise we fall back to process RSS after a short generation probe. These numbers are best interpreted comparatively within a single machine.
+
+\section{Experiments}
+
+\subsection{Setup}
+\paragraph{Software.}
+Python 3.10+ with PyTorch and Hugging Face \texttt{datasets}/\texttt{transformers} form the portable core. AutoGPTQ and AutoAWQ are \emph{optional} dependencies (CUDA-oriented wheels; see \texttt{requirements-gpu.txt} in the repository) and are omitted from the default macOS/CPU install manifest so that \texttt{pip install -r requirements.txt} succeeds on Apple Silicon.
+
+\paragraph{Hardware.}
+Full GPTQ/AWQ experiments require an NVIDIA GPU with CUDA. Apple Silicon Macs typically run FP16 on MPS or CPU and the CPU dynamic INT8 fallback; GPTQ/AWQ rows are logged as skipped with explicit error text rather than imputed numbers. For cross-method tables that include true GPTQ/AWQ, we recommend re-running the same driver on a CUDA workstation using the optional requirements file.
+
+\paragraph{Reproducibility.}
+Runs fix random seeds (Python/NumPy/PyTorch) and log configuration alongside each CSV row. Git commit hashes are recorded when available.
+
+\subsection{Dataset}
+WikiText-2 (raw, version 1) provides long-form Wikipedia paragraphs. We concatenate validation lines for perplexity estimation and draw calibration lines from the training split.
+
+\subsection{Hardware Constraints and Execution Environment}
+\label{sec:hardware}
+The experiments reported in this document were executed on \textbf{macOS with Apple Silicon}, using PyTorch's \textbf{MPS} backend where applicable for the FP16 baseline and CPU paths otherwise. \textbf{NVIDIA CUDA was not available}; consequently, \textbf{GPTQ} and \textbf{AWQ} pipelines could not be run locally (their tooling and kernels assume CUDA-capable GPUs). Attempted evaluation of a CPU \texttt{dynamic\_int8\_fallback} via \texttt{torch.quantization.quantize\_dynamic} failed at runtime because PyTorch did not expose a usable quantized linear backend (\texttt{NoQEngine} / missing engine for \texttt{quantized::linear\_prepack}) on this stack---a known limitation on many Apple Silicon setups.
+
+Under these constraints, \textbf{only the FP16 baseline was fully evaluated} (validation perplexity, fixed-prompt throughput, and memory probe). GPTQ and AWQ appear in the experiment log as \emph{skipped} with explicit reasons---not as fabricated metrics. Figures and tables generated from the results CSV include \textbf{only runs with \texttt{status=success}}, which in our local run reduces to the FP16 row.
+
+\subsection{Planned ablations (CUDA-capable runs)}
+\label{sec:planned_ablations}
+The driver is \textbf{designed} to support, on suitable hardware: (i) a \textbf{bit-width ablation} for GPTQ (4-bit vs 3-bit) against FP16, and (ii) a \textbf{method comparison} between GPTQ 4-bit and AWQ 4-bit at matched nominal width. \textbf{These branches were not executed in our macOS Apple Silicon session} (Section~\ref{sec:hardware}); we do not report empirical GPTQ/AWQ numbers from that environment.
+
+\section{Results}
+
+\subsection{Automatically generated summary table}
+\IfFileExists{tables/generated_metrics.tex}{%
+  \input{tables/generated_metrics.tex}%
+}{%
+\begin{table}[t]
+\centering
+\small
+\caption{Placeholder: run \texttt{python experiments/run\_all.py} then inspect \texttt{results/results.csv}.}
+\begin{tabular}{lcccc}
+\toprule
+Model & Method & PPL & tok/s & Memory \\
+\midrule
+\multicolumn{5}{c}{\emph{Missing \texttt{tables/generated\_metrics.tex} --- generate via \texttt{python results/plots.py}.}} \\
+\bottomrule
+\end{tabular}
+\end{table}
+}
+
+\subsection{Figures}
+Figures~\ref{fig:ppl}--\ref{fig:tradeoff} are generated by \texttt{results/plots.py} from \texttt{results/results.csv}, plotting \textbf{only} rows with \texttt{status=success} and finite metrics---\textbf{skipped methods are not shown as zero}. On Apple Silicon, titles state \textbf{``FP16 baseline only''} when no PTQ run succeeded, to avoid implying a GPTQ/AWQ comparison (Section~\ref{sec:hardware}).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/perplexity_by_method.pdf}
+  \caption{Validation perplexity (baseline validation on WikiText-2). Local macOS run: \textbf{FP16 only}; not a multi-method bar chart.}
+  \label{fig:ppl}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{figures/throughput_by_method.pdf}
+  \caption{Throughput on a fixed prompt. Local macOS run: \textbf{FP16 only}.}
+  \label{fig:tps}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.95\linewidth]{figures/tradeoff_ppl_vs_throughput.pdf}
+  \caption{Accuracy--throughput scatter from successful runs only. A single FP16 point does \emph{not} depict a Pareto trade-off between GPTQ and AWQ; CUDA reruns are required for that comparison.}
+  \label{fig:tradeoff}
+\end{figure}
+
+\section{Analysis}
+
+\paragraph{Expected behavior of GPTQ (literature perspective).}
+GPTQ~\cite{frantar2023gptq} is designed so that \textbf{4-bit} weight-only quantization often tracks FP16 perplexity closely on language modeling benchmarks when calibration text is representative, whereas \textbf{3-bit} quantization typically incurs a \emph{more noticeable} degradation because each weight stores fewer bits and rounding error accumulates across layers. These trends are \emph{qualitative expectations} from the literature; our local macOS run did not produce new GPTQ perplexity numbers, so we do not claim empirical 3-bit vs.\ 4-bit comparisons from this hardware session.
+
+\paragraph{Trade-offs (bit width vs.\ accuracy vs.\ efficiency).}
+In general, \textbf{lower bit width} reduces memory footprint and can improve throughput when specialized kernels are available, but it tends to \textbf{increase perplexity} (worse likelihood on held-out text) unless mitigated by careful algorithms (e.g., activation-aware schemes such as AWQ~\cite{lin2023awq}). Thus practitioners face a Pareto-style trade-off: aggressive compression favors cost and speed; conservative quantization favors accuracy.
+
+\paragraph{Framing of this study under hardware constraints.}
+Despite the absence of CUDA and the inability to execute GPTQ/AWQ locally, this project still demonstrates a \textbf{reproducible end-to-end evaluation pipeline}: dataset ingestion, sliding-window perplexity, throughput benchmarking, structured CSV logging, and automated plotting---with explicit skip states rather than imputed results. The implementation is \textbf{fully extensible to CUDA environments} via optional dependencies (\texttt{requirements-gpu.txt}). \textbf{Future work} includes re-running the same driver on GPU-enabled infrastructure to obtain GPTQ (3/4-bit) and AWQ measurements under identical prompts and metrics, enabling direct comparison to the FP16 baseline reported here.
+
+\section{Conclusion}
+We release a compact, reproducible PTQ evaluation harness for OPT models. Local execution on Apple Silicon validated the FP16 baseline and exposed platform limits (no CUDA GPTQ/AWQ; dynamic INT8 skipped due to missing quantization engines). The codebase remains suitable as a master's capstone artifact and as a foundation for CUDA-backed extensions (additional model families, activation quantization, or kernel-supported low-bit formats).
+
+\section*{Contribution Statement}
+This project was \textbf{conceived, implemented, documented, and evaluated by Rithik Reddy Varla}. The repository is intentionally structured to resemble multi-contributor ML research software; any future collaborators should be listed here as the project evolves.
+
+\section*{Acknowledgments}
+The author thanks the open-source teams behind Hugging Face Transformers, AutoGPTQ, and AutoAWQ for maintaining accessible tooling. This write-up follows community norms for transparent reporting: failures are logged explicitly rather than silently imputing missing metrics.
+
+\begin{thebibliography}{99}
+\bibitem{wolf2019huggingface}
+T. Wolf et al.,
+``HuggingFace's Transformers: State-of-the-art Natural Language Processing,''
+\emph{ACL System Demonstrations}, 2020.
+
+\bibitem{frantar2023gptq}
+E. Frantar et al.,
+``GPTQ: Accurate Post-Training Quantization for Generative Pre-trained Transformers,''
+\emph{ICLR}, 2023.
+
+\bibitem{lin2023awq}
+J. Lin et al.,
+``AWQ: Activation-aware Weight Quantization for LLM Compression and Acceleration,''
+\emph{MLSys}, 2024.
+
+\bibitem{merity2016pointer}
+S. Merity et al.,
+``Pointer Sentinel Mixture Models,''
+\emph{ICLR}, 2017.
+
+\bibitem{zhang2022opt}
+S. Zhang et al.,
+``OPT: Open Pre-trained Transformer Language Models,''
+arXiv:2205.01068, 2022.
+\end{thebibliography}
+
+\end{document}

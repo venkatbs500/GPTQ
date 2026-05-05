@@ -1,0 +1,6 @@
+timestamp_utc,model_name,method,perplexity,tokens_per_sec,memory_usage,status,error_message
+2026-05-05T00:13:21.214324+00:00,facebook/opt-125m,fp16,21.60376621234068,70.37332026802086,3.625,success,
+2026-05-05T00:13:23.557743+00:00,facebook/opt-125m,dynamic_int8_fallback,,,,skipped,Skipped dynamic INT8: PyTorch quantization backend not supported on macOS Apple Silicon
+2026-05-05T00:13:23.581621+00:00,facebook/opt-125m,gptq_4bit,,,,skipped,CUDA unavailable on this host (GPTQ requires NVIDIA CUDA + auto-gptq; see requirements-gpu.txt).
+2026-05-05T00:13:23.584409+00:00,facebook/opt-125m,gptq_3bit,,,,skipped,CUDA unavailable on this host (GPTQ requires NVIDIA CUDA + auto-gptq; see requirements-gpu.txt).
+2026-05-05T00:13:23.584691+00:00,facebook/opt-125m,awq_4bit,,,,skipped,CUDA unavailable on this host (AWQ requires NVIDIA CUDA + autoawq; see requirements-gpu.txt).

@@ -1,0 +1,12 @@
+# CUDA / NVIDIA GPU only — install AFTER a CUDA-enabled PyTorch build.
+# Do not use this file on macOS Apple Silicon unless you have a working CUDA toolchain
+# (unusual). Typical workflow on Linux + NVIDIA:
+#   pip install torch ... --index-url https://download.pytorch.org/whl/cu124
+#   pip install -r requirements.txt
+#   pip install -r requirements-gpu.txt
+
+-r requirements.txt
+
+optimum>=1.17.0
+auto-gptq>=0.7.0
+autoawq>=0.2.6
